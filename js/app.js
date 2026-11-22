@@ -327,7 +327,8 @@
   document.querySelectorAll('[data-wedding-date]').forEach(node => {
     if (!profile.weddingDate) return;
     const bs = bsLabel(profile.weddingDate);
-    node.innerHTML = `${escape(longDate(profile.weddingDate))}${bs ? ` <span class="bs-inline">· ${escape(bs)}</span>` : ''}`;
+    // Labelled, so it's never mistaken for today's date (user testing)
+    node.innerHTML = `<span class="date-label">Wedding day</span>${escape(longDate(profile.weddingDate))}${bs ? ` <span class="bs-inline">· ${escape(bs)}</span>` : ''}`;
   });
 
   const daysNode = document.querySelector('[data-days-remaining]');

@@ -583,7 +583,11 @@
   /* Inline cost box, so a price can be typed straight into a row */
   // A Save button appears as soon as a cost is typed, so it's clear how to confirm it (user testing)
   const amountInput = (record, attrs = '') => `<span class="amount-wrap"><label class="amount-input"><span>${escape(app.profile?.currency || 'NPR')}</span><input type="number" min="0" step="any" inputmode="decimal" placeholder="Add cost" value="${record.amount == null || record.amount === '' ? '' : escape(String(record.amount))}" data-amount ${attrs} aria-label="Cost for ${escape(record.name)}"></label><button type="button" class="amount-save" data-action="amount-save" hidden>Save</button></span>`;
-  let askingCost = null; // id of the item just bought/booked whose "What did it cost?" box is open
+  let askingCost = null; // id of the item just bought/booked whose cost box is asking "What did it cost?"
+  /* After ticking bought/booked, the card's own cost box asks for the price – one box, never two (user testing) */
+  const costBox = record => askingCost !== record.id ? amountInput(record)
+    : `<div class="cost-ask"><p class="cost-ask-title">${name === 'bookings' ? 'Booked! What does it cost?' : 'Bought! What did it cost?'}</p>
+        <div class="cost-ask-row">${amountInput(record).replace('class="amount-save" data-action="amount-save" hidden', 'class="amount-save" data-action="amount-save"')}<button class="text-button" type="button" data-action="cost-skip">Skip</button></div></div>`;
   const hasAmount = fieldKeys.includes('amount');
 
   /* ---------- Ceremonies: ritual checklist inside each ceremony ---------- */
@@ -691,13 +695,9 @@
       </div>` : '';
     return `<article class="record-card${done ? ' is-done' : ''}${work?.stalled && !work.nudged ? ' is-stalled' : ''}${config.showsPerson && names.length ? ' is-assigned' : ''}" data-id="${escape(record.id)}">
       ${toggle}<div class="record-card-main"><strong>${escape(record.name)} ${status}</strong>${npName(record.name)}${person}${meta.length ? `<p>${meta.map(escape).join(' · ')}</p>` : ''}${record.notes ? `<p class="record-notes">${escape(record.notes)}</p>` : ''}${ritualsHtml(record)}${memoryHtml(record)}</div>
-      ${hasAmount ? amountInput(record) : ''}
+      ${hasAmount ? costBox(record) : ''}
       <div class="record-actions">${canThank(record) && !record.thankedAt ? `<a class="remind-action thank-action" data-action="thank-send" href="${escape(thankLink(record))}" target="_blank" rel="noopener">Say thanks</a>` : ''}${canRemind ? `<button type="button" class="remind-action" data-action="remind">Remind</button>` : ''}${name === 'events' && hasNeeds(record.name) ? `<button type="button" class="remind-action" data-action="linked">What’s needed</button>` : ''}<button type="button" data-action="edit">Edit</button><button type="button" class="delete-action" data-action="delete">Remove</button></div>
       ${remindPanel}
-      ${askingCost === record.id ? `<form class="remind-panel cost-ask" data-cost-ask>
-        <p class="remind-title">${name === 'bookings' ? 'Booked! What does it cost?' : 'Bought! What did it cost?'}</p>
-        <div class="remind-actions"><label class="amount-input"><span>${escape(app.profile?.currency || 'NPR')}</span><input type="number" name="amount" min="0" step="any" inputmode="decimal" placeholder="0" required aria-label="Cost of ${escape(record.name)}"></label><button class="primary-button" type="submit">Save cost</button><button class="text-button" type="button" data-action="cost-skip">Skip</button></div>
-      </form>` : ''}
     </article>`;
   }
 
@@ -940,6 +940,7 @@
     } else {
       const id = input.dataset.costId || input.closest('[data-id]')?.dataset.id;
       const before = records.find(item => item.id === id);
+      if (askingCost === id) askingCost = null; // the price question is answered
       records = records.map(item => item.id === id ? { ...item, amount, updatedAt: now } : item);
       persist();
       if (before && !sameAmount(before.amount, amount)) log(before, 'cost', costText(before.amount, amount));
@@ -964,19 +965,6 @@
       render();
       mount.querySelector(`[data-id="${CSS.escape(record.id)}"] .ritual-add input`)?.focus();
       app.showToast(`Ritual added to ${record.name}.`);
-      return;
-    }
-    if ('costAsk' in event.target.dataset) {
-      const record = records.find(item => item.id === event.target.closest('[data-id]')?.dataset.id);
-      const amount = Number(form.get('amount'));
-      if (!record || form.get('amount') === '' || Number.isNaN(amount) || amount < 0) { app.showToast('Enter a cost of 0 or more.'); return; }
-      const before = record.amount;
-      record.amount = amount;
-      record.updatedAt = new Date().toISOString();
-      log(record, 'cost', costText(before, amount));
-      askingCost = null;
-      persist(); render();
-      app.showToast(`Cost saved: ${money(amount)}`);
       return;
     }
     if ('memoryForm' in event.target.dataset) {

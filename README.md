@@ -35,11 +35,11 @@ The **Overview** shows a small "Start here" guide:
 |---|---|
 | 🏠 **Overview** | Countdown, your progress, what needs attention today, and whether you're on track. |
 | 🪔 **Ceremonies** | Every ceremony with date, place and its rituals. After a ceremony, write down a *moment to remember*. |
-| ✅ **Tasks** | Your to-do list with due dates and who is doing it. |
-| 👨‍👩‍👧 **Guests** | Who is invited, from which side, and who has confirmed. |
-| 💰 **Budget** | Your total budget, what's planned and what's paid. Shopping and booking costs are added automatically. |
 | 🛍️ **Shopping** | Things to buy for each occasion, from outfits to puja samagri. |
 | 📅 **Bookings** | Venue, pandit, Naumati Baja, makeup artist, catering… |
+| ✅ **Tasks** | Your to-do list with due dates and who is doing it. |
+| 💰 **Budget** | Your total budget, what's planned and what's paid. Shopping and booking costs are added automatically. |
+| 👨‍👩‍👧 **Guests** | Who is invited, from which side, and who has confirmed. |
 | 🙋 **Helpers** | Family and friends who take care of things on the day. |
 | 👤 **My details** | Edit your wedding details and family, and save or load your plan. |
 
