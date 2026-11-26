@@ -973,7 +973,8 @@ a.start-step:hover { border-color: var(--line-strong); }
   to { transform: translate(var(--drift), 105vh) rotate(var(--spin)); opacity: .2; }
 }
 @media (prefers-reduced-motion: reduce) { .petal-shower { display: none; } }
-.bs-hint { display: block; margin-top: 6px; font-size: var(--text-sm); font-weight: 500; color: var(--maroon); }
+/* Green, not red: it's a helpful conversion, not an error (user testing) */
+.bs-hint { display: block; margin-top: 6px; font-size: var(--text-sm); font-weight: 500; color: var(--green); }
 .bs-hint:empty { display: none; }
 .bs-inline { white-space: nowrap; }
 

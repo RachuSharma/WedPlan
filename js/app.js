@@ -4,6 +4,32 @@
   const storage = window.WedPlanStorage;
   const root = document.body.dataset.root || './';
 
+  /* Amount and count boxes (data-number) take whole numbers only and show commas while typing, so
+     30000000 reads as 3,00,00,000 (user testing: people could type a minus, and long numbers were hard to read).
+     Rupees use Nepali lakh/crore grouping. setup.js has its own copy because the setup page doesn't load this file. */
+  const groupingLocale = currency => (currency === 'NPR' || currency === 'INR' ? 'en-IN' : 'en-US');
+  const groupDigits = (value, currency = storage?.get('profile', null)?.currency || 'NPR') => {
+    const digits = String(value ?? '').split('.')[0].replace(/\D/g, '').replace(/^0+(?=\d)/, ''); // whole rupees: anything after a decimal point is dropped
+    return digits ? new Intl.NumberFormat(groupingLocale(currency), { maximumFractionDigits: 0 }).format(Number(digits)) : '';
+  };
+  const readNumber = value => { const digits = String(value ?? '').split('.')[0].replace(/\D/g, ''); return digits === '' ? null : Number(digits); };
+  // Typed letters, minus signs and decimal points never get in (pasted text is cleaned up below)
+  document.addEventListener('beforeinput', event => {
+    if (event.target.matches?.('input[data-number]') && event.inputType === 'insertText' && /\D/.test(event.data || '')) event.preventDefault();
+  });
+  document.addEventListener('input', event => {
+    const input = event.target;
+    if (!input.matches?.('input[data-number]')) return;
+    // Keep the cursor after the same digit once commas move around
+    const digitsBefore = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/\D/g, '').length;
+    const formatted = groupDigits(input.value);
+    if (formatted === input.value) return;
+    input.value = formatted;
+    let caret = 0;
+    for (let seen = 0; caret < formatted.length && seen < digitsBefore; caret += 1) if (/\d/.test(formatted[caret])) seen += 1;
+    input.setSelectionRange?.(caret, caret);
+  });
+
   /* ---------- Helpers used by the page scripts ---------- */
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const uid = prefix => window.crypto?.randomUUID?.() ?? `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -20,7 +46,7 @@
   const profile = storage?.get('profile', null);
   const money = (amount, currency = profile?.currency || 'NPR') => amount == null || amount === '' || Number.isNaN(Number(amount))
     ? 'Not set'
-    : `${currency} ${new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(amount)}`;
+    : `${currency} ${new Intl.NumberFormat(groupingLocale(currency), { maximumFractionDigits: 0 }).format(amount)}`;
   const sideNames = { bride: 'Bride’s side', groom: 'Groom’s side' };
   // The family being planned for. Bride and groom are separate families, so there is no "both".
   const mySide = profile?.planningSide === 'groom' ? 'groom' : 'bride';
@@ -198,7 +224,7 @@
     });
   })();
 
-  window.WedPlan = { showToast, celebrate, bsLabel, withBS, escape, uid, dateLabel, longDate, daysUntil, money, sideNames, mySide, progress, reminderMessage, notify, list, costTotals, reminders, root, profile, guideSteps, guideNext, guideMark };
+  window.WedPlan = { showToast, celebrate, bsLabel, withBS, escape, uid, dateLabel, longDate, daysUntil, money, groupDigits, readNumber, sideNames, mySide, progress, reminderMessage, notify, list, costTotals, reminders, root, profile, guideSteps, guideNext, guideMark };
 
   /* ---------- Mobile navigation ---------- */
   const sidebar = document.querySelector('#sidebar');

@@ -6,6 +6,29 @@
   const error = document.querySelector('#setup-error');
   if (!storage || !form || !familyList) return;
 
+  /* The budget takes whole numbers only and shows commas while typing (lakh/crore for rupees).
+     Same idea as groupDigits in app.js, which this page doesn't load (user testing: minus budgets, unreadable long numbers) */
+  const budgetInput = document.querySelector('#wedding-budget');
+  const currencySelect = document.querySelector('#budget-currency');
+  const groupDigits = value => {
+    const digits = String(value ?? '').split('.')[0].replace(/\D/g, '').replace(/^0+(?=\d)/, ''); // whole rupees: anything after a decimal point is dropped
+    const locale = ['NPR', 'INR'].includes(currencySelect.value) ? 'en-IN' : 'en-US';
+    return digits ? new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Number(digits)) : '';
+  };
+  budgetInput.addEventListener('beforeinput', event => {
+    if (event.inputType === 'insertText' && /\D/.test(event.data || '')) event.preventDefault();
+  });
+  budgetInput.addEventListener('input', () => {
+    const digitsBefore = budgetInput.value.slice(0, budgetInput.selectionStart ?? budgetInput.value.length).replace(/\D/g, '').length;
+    const formatted = groupDigits(budgetInput.value);
+    if (formatted === budgetInput.value) return;
+    budgetInput.value = formatted;
+    let caret = 0;
+    for (let seen = 0; caret < formatted.length && seen < digitsBefore; caret += 1) if (/\d/.test(formatted[caret])) seen += 1;
+    budgetInput.setSelectionRange(caret, caret);
+  });
+  currencySelect.addEventListener('change', () => { budgetInput.value = groupDigits(budgetInput.value); });
+
   const profile = storage.get('profile', null);
   const labels = { mother: 'Mother', father: 'Father', brother: 'Brother', sister: 'Sister', brotherInLaw: 'Brother-in-law', sisterInLaw: 'Sister-in-law', uncle: 'Uncle', aunt: 'Aunt', grandparent: 'Grandparent', cousin: 'Cousin', other: 'Other' };
   let family = Array.isArray(profile?.familyMembers) ? profile.familyMembers : [];
@@ -15,8 +38,8 @@
     document.querySelector('#groom-name').value = profile.groomName || '';
     document.querySelector('#wedding-date').value = profile.weddingDate || '';
     document.querySelector('#wedding-location').value = profile.location || '';
-    document.querySelector('#wedding-budget').value = profile.budget || '';
     document.querySelector('#budget-currency').value = profile.currency || 'NPR';
+    budgetInput.value = groupDigits(profile.budget || '');
     const side = form.querySelector(`[name="planningSide"][value="${profile.planningSide}"]`);
     if (side) side.checked = true;
   }
@@ -182,7 +205,7 @@
       groomName: document.querySelector('#groom-name').value.trim(),
       weddingDate: document.querySelector('#wedding-date').value,
       location: document.querySelector('#wedding-location').value.trim(),
-      budget: document.querySelector('#wedding-budget').value ? Number(document.querySelector('#wedding-budget').value) : null,
+      budget: groupDigits(budgetInput.value) ? Number(groupDigits(budgetInput.value).replace(/\D/g, '')) : null,
       currency: document.querySelector('#budget-currency').value,
       planningSide: planningSide(),
       familyMembers: members,

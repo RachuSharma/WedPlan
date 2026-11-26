@@ -439,6 +439,17 @@
     { kind: 'buy', label: 'Shopping', icon: '🛍', storageKey: 'shopping', nameField: 'name' },
     { kind: 'book', label: 'Bookings', icon: '📅', storageKey: 'bookings', nameField: 'name' }
   ];
+  /* The ceremony card's "Suggestions" button is grey, not red, and hides once everything is added
+     (user testing: a red "What's needed" made people think something was missing) */
+  // True while at least one suggested task, shopping or booking item isn't in the person's lists yet
+  const hasMissingNeeds = ceremonyName => {
+    const needs = needsFor(ceremonyName);
+    if (!needs) return false;
+    return linkedKinds.some(({ kind, storageKey, nameField }) => {
+      const have = new Set(app.list(storageKey).map(item => String(item[nameField] || '').toLowerCase()));
+      return (needs[kind] || []).some(([item, side]) => ownSide(side) === mySide && !have.has(item.toLowerCase()));
+    });
+  };
   /* Adding a ceremony is two short steps: pick it, then tick the tasks, shopping and bookings it needs
      (user testing: people pressed "Add new ceremony", typed a name and never found the ready-made lists) */
   const flowSteps = current => `<ol class="flow-steps" aria-label="Adding ceremonies">${['Ceremonies', 'Tasks & shopping'].map((label, i) => {
@@ -540,8 +551,9 @@
       } else if (type === 'textarea') {
         control = `<textarea name="${key}" rows="3" maxlength="500" placeholder="Add helpful details">${escape(value)}</textarea>`;
       } else {
-        const extra = type === 'number' ? ' min="0" step="any" inputmode="decimal" placeholder="0"' : type === 'text' ? ' maxlength="120"' : '';
-        control = `<input name="${key}" type="${type}" value="${escape(value)}"${req}${extra}>`;
+        control = type === 'number'
+          ? `<input name="${key}" type="text" inputmode="numeric" data-number autocomplete="off" maxlength="20" value="${escape(app.groupDigits(value))}"${req} placeholder="0">`
+          : `<input name="${key}" type="${type}" value="${escape(value)}"${req}${type === 'text' ? ' maxlength="120"' : ''}>`;
       }
       return `<label class="field${type === 'textarea' ? ' full' : ''}">${label}${required ? '' : ' <span class="optional-label">Optional</span>'}${control}</label>`;
     };
@@ -596,7 +608,7 @@
 
   /* Inline cost box, so a price can be typed straight into a row */
   // A Save button appears as soon as a cost is typed, so it's clear how to confirm it (user testing)
-  const amountInput = (record, attrs = '') => `<span class="amount-wrap"><label class="amount-input"><span>${escape(app.profile?.currency || 'NPR')}</span><input type="number" min="0" step="any" inputmode="decimal" placeholder="Add cost" value="${record.amount == null || record.amount === '' ? '' : escape(String(record.amount))}" data-amount ${attrs} aria-label="Cost for ${escape(record.name)}"></label><button type="button" class="amount-save" data-action="amount-save" hidden>Save</button></span>`;
+  const amountInput = (record, attrs = '') => `<span class="amount-wrap"><label class="amount-input"><span>${escape(app.profile?.currency || 'NPR')}</span><input type="text" inputmode="numeric" data-number autocomplete="off" maxlength="20" placeholder="Add cost" value="${escape(app.groupDigits(record.amount))}" data-amount ${attrs} aria-label="Cost for ${escape(record.name)}"></label><button type="button" class="amount-save" data-action="amount-save" hidden>Save</button></span>`;
   let askingCost = null; // id of the item just bought/booked whose cost box is asking "What did it cost?"
   /* After ticking bought/booked, the card's own cost box asks for the price – one box, never two (user testing) */
   const costBox = record => askingCost !== record.id ? amountInput(record)
@@ -710,7 +722,7 @@
     return `<article class="record-card${done ? ' is-done' : ''}${work?.stalled && !work.nudged ? ' is-stalled' : ''}${config.showsPerson && names.length ? ' is-assigned' : ''}" data-id="${escape(record.id)}">
       ${toggle}<div class="record-card-main"><strong>${escape(record.name)} ${status}</strong>${npName(record.name)}${person}${meta.length ? `<p>${meta.map(escape).join(' · ')}</p>` : ''}${record.notes ? `<p class="record-notes">${escape(record.notes)}</p>` : ''}${ritualsHtml(record)}${memoryHtml(record)}</div>
       ${hasAmount ? costBox(record) : ''}
-      <div class="record-actions">${canThank(record) && !record.thankedAt ? `<a class="remind-action thank-action" data-action="thank-send" href="${escape(thankLink(record))}" target="_blank" rel="noopener">Say thanks</a>` : ''}${canRemind ? `<button type="button" class="remind-action" data-action="remind">Remind</button>` : ''}${name === 'events' && hasNeeds(record.name) ? `<button type="button" class="remind-action" data-action="linked">What’s needed</button>` : ''}<button type="button" data-action="edit">Edit</button><button type="button" class="delete-action" data-action="delete">Remove</button></div>
+      <div class="record-actions">${canThank(record) && !record.thankedAt ? `<a class="remind-action thank-action" data-action="thank-send" href="${escape(thankLink(record))}" target="_blank" rel="noopener">Say thanks</a>` : ''}${canRemind ? `<button type="button" class="remind-action" data-action="remind">Remind</button>` : ''}${name === 'events' && hasNeeds(record.name) && hasMissingNeeds(record.name) ? `<button type="button" data-action="linked" aria-label="Suggestions: optional tasks, shopping and bookings for this ceremony">Suggestions</button>` : ''}<button type="button" data-action="edit">Edit</button><button type="button" class="delete-action" data-action="delete">Remove</button></div>
       ${remindPanel}
     </article>`;
   }
@@ -960,8 +972,7 @@
 
   /* Save a price typed into a row's cost box */
   function saveAmount(input) {
-    const raw = input.value.trim();
-    const amount = raw === '' ? null : Number(raw);
+    const amount = app.readNumber(input.value);
     if (amount != null && (Number.isNaN(amount) || amount < 0)) { app.showToast('Enter a cost of 0 or more.'); return; }
     const now = new Date().toISOString();
     const otherKey = input.dataset.costKey && input.dataset.costKey !== config.key ? input.dataset.costKey : null;
@@ -1045,7 +1056,7 @@
     if (event.target.id !== 'record-form') return;
     const data = Object.fromEntries(config.fields.map(([key, , type]) => {
       const value = String(form.get(key) ?? '').trim();
-      return [key, type === 'number' ? (value === '' ? null : Number(value)) : value];
+      return [key, type === 'number' ? app.readNumber(value) : value];
     }));
     if (!data.name) return;
     const existing = editing?.id ? editing : null;
