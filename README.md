@@ -12,7 +12,7 @@ No sign-up, no download. Just open the link.
 ## Getting started
 
 1. **Open the link** on your phone or computer.
-2. **Tell WedPlan about your wedding:** the couple's names, the wedding date, the place and (if you like) your budget.
+2. **Tell WedPlan about your wedding:** the couple's names, the wedding date, the place and your total budget.
    The date is also shown in Bikram Sambat, e.g. *8 Falgun 2083 BS*.
 3. **Choose your side:** are you planning for the bride's family or the groom's family?
 4. **Add family members** (optional) – so you can give them jobs later.

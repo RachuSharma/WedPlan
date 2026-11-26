@@ -633,11 +633,11 @@ a.cost-source:hover { text-decoration: underline; text-underline-offset: 2px; }
 
 .family-summary { margin-bottom: 16px; padding: 12px 16px; border-radius: 12px; background: var(--surface-soft); font-size: 15px; color: var(--ink-2); }
 .family-list { display: grid; gap: 12px; }
-.family-member-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 12px; align-items: end; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.family-member-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 12px; align-items: start; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
 .family-member-row .setup-field:nth-child(3) { grid-column: span 2; }
 .family-member-row .setup-field { font-size: var(--text-sm); }
 .family-member-row .other-relation { grid-column: span 2; }
-.remove-family-button { grid-column: -2 / -1; justify-self: end; }
+.remove-family-button { grid-column: -2 / -1; justify-self: end; align-self: end; }
 .remove-family-button { min-height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: var(--text-sm); font-weight: 600; color: var(--brand-dark); }
 .remove-family-button:hover { background: var(--brand-soft); border-color: #e7b9b5; }
 .add-family-button { margin-top: 14px; min-height: 48px; padding: 0 18px; border: 1.5px dashed var(--brand); border-radius: 12px; background: var(--surface); font-size: 15px; font-weight: 600; color: var(--brand); }
@@ -976,11 +976,13 @@ a.start-step:hover { border-color: var(--line-strong); }
 /* Green, not red: it's a helpful conversion, not an error (user testing) */
 .bs-hint { display: block; margin-top: 6px; font-size: var(--text-sm); font-weight: 500; color: var(--green); }
 .bs-hint:empty { display: none; }
-/* A past or too-far wedding date: red message under the field, and the green BS line steps aside */
-.date-error { display: block; margin-top: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--brand-dark); }
-.date-error[hidden] { display: none; }
-input[aria-invalid] { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
-.setup-field:has(.date-error:not([hidden])) .bs-hint { display: none; }
+/* Setup problems: a red message under the field itself; on the date, the green BS line steps aside */
+.field-error { display: block; margin-top: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--brand-dark); }
+.field-error[hidden] { display: none; }
+input[aria-invalid], select[aria-invalid] { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.side-choices[aria-invalid] label > span { border-color: var(--brand); }
+.side-choices + .field-error { margin-top: 10px; }
+.setup-field:has(.field-error:not([hidden])) .bs-hint { display: none; }
 .bs-inline { white-space: nowrap; }
 
 /* Setup: load a backup instead of starting fresh */

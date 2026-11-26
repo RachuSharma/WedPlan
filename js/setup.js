@@ -72,33 +72,54 @@
   const savedDate = profile?.weddingDate || '';
   dateInput.min = savedDate && savedDate < minDate ? savedDate : minDate;
   dateInput.max = maxDate;
-  /* Phones ignore min/max in their date wheels and don't show the browser's pop-up, so a message
-     appears right under the field as soon as a past date is picked (user testing: past dates on mobile).
-     The value isn't reset: iPhone wheels pass through past dates while the month and year are being scrolled. */
-  const dateError = document.createElement('small');
-  dateError.className = 'date-error';
-  dateError.id = 'wedding-date-error';
-  dateError.setAttribute('role', 'alert');
-  dateError.hidden = true;
-  dateInput.insertAdjacentElement('afterend', dateError);
-  dateInput.setAttribute('aria-describedby', dateError.id);
+  /* Every problem is shown in red right under its own field, and Save scrolls to the first one
+     (user testing: people only saw a note at the bottom, or nothing on phones, and didn't know what to fix).
+     The browser's own pop-ups are off because phones don't show them. */
+  form.noValidate = true;
+  function setFieldError(control, message) {
+    const anchor = control.closest('.side-choices') || control;
+    let note = anchor.parentElement.querySelector(`:scope > .field-error[data-for="${control.name}"]`);
+    if (!note) {
+      note = document.createElement('small');
+      note.className = 'field-error';
+      note.dataset.for = control.name;
+      note.id = `${control.name}-error-${Math.random().toString(36).slice(2, 7)}`;
+      note.hidden = true;
+      anchor.insertAdjacentElement('afterend', note);
+      control.setAttribute('aria-describedby', note.id);
+    }
+    note.textContent = message;
+    note.hidden = !message;
+    (control.type === 'radio' ? anchor : control).toggleAttribute('aria-invalid', Boolean(message));
+    return message;
+  }
+  // A field's message goes away as soon as it is filled in
+  form.addEventListener('input', event => {
+    const control = event.target;
+    if (control !== dateInput && control.hasAttribute('aria-invalid') && control.value.trim()) setFieldError(control, '');
+  });
+  form.addEventListener('change', event => {
+    if (event.target.name === 'planningSide') setFieldError(event.target, '');
+    else if (event.target.matches('select[required]') && event.target.value) setFieldError(event.target, '');
+  });
+
+  /* Phones ignore min/max in their date wheels, so a message appears under the field as soon as a past
+     date is picked (user testing: past dates on mobile). The value isn't reset: iPhone wheels pass through
+     past dates while the month and year are being scrolled. */
   function checkDate() {
     const value = dateInput.value;
-    let message = '';
-    if (value && value !== savedDate && value < minDate) message = 'This date has passed. Choose today or a later date.';
-    else if (value && value > maxDate) message = 'Choose a date within the next 100 years.';
-    dateInput.setCustomValidity(message);
-    return message;
+    if (!value) return 'Choose the wedding date.';
+    if (value !== savedDate && value < minDate) return 'This date has passed. Choose today or a later date.';
+    if (value > maxDate) return 'Choose a date within the next 100 years.';
+    return '';
   }
   function showDateError() {
     const message = checkDate();
-    dateError.textContent = message;
-    dateError.hidden = !message;
-    dateInput.toggleAttribute('aria-invalid', Boolean(message));
-    return message;
+    // An empty date is only flagged on Save, not while someone is still filling in the form
+    return setFieldError(dateInput, dateInput.value ? message : '') || message;
   }
   // While picking, only clear an old message; show a new one once the date is chosen
-  dateInput.addEventListener('input', () => { if (!checkDate()) showDateError(); });
+  dateInput.addEventListener('input', () => { if (!checkDate()) setFieldError(dateInput, ''); });
   dateInput.addEventListener('change', showDateError);
   dateInput.addEventListener('blur', showDateError);
 
@@ -206,25 +227,48 @@
   form.addEventListener('submit', event => {
     event.preventDefault();
     error.hidden = true;
-    const dateProblem = showDateError();
-    if (dateProblem) {
-      error.textContent = `Wedding date: ${dateProblem}`;
+    const problems = [];
+    const need = (selector, message) => {
+      const control = document.querySelector(selector);
+      if (setFieldError(control, control.value.trim() ? '' : message)) problems.push(control);
+    };
+    need('#bride-name', 'Add the bride’s name.');
+    need('#groom-name', 'Add the groom’s name.');
+    if (setFieldError(dateInput, checkDate())) problems.push(dateInput);
+    need('#wedding-location', 'Add the wedding location.');
+    // The budget is needed: the Budget page, the Overview and the over-budget reminders all compare against it
+    const budgetDigits = groupDigits(budgetInput.value).replace(/\D/g, '');
+    if (setFieldError(budgetInput, !budgetDigits ? 'Add your total wedding budget. You can change it later.' : Number(budgetDigits) === 0 ? 'Enter a budget of more than 0.' : '')) problems.push(budgetInput);
+    const firstSide = form.querySelector('[name="planningSide"]');
+    if (setFieldError(firstSide, form.querySelector('[name="planningSide"]:checked') ? '' : 'Choose which side you’re planning for.')) problems.push(firstSide);
+    // Family rows: only the ones someone started filling in
+    familyList.querySelectorAll('.family-member-row').forEach(row => {
+      const name = row.querySelector('[name="name"]');
+      const relation = row.querySelector('[name="relationship"]');
+      const detail = row.querySelector('[name="relationDetail"]');
+      if (!name.value.trim() && !relation.value) return;
+      if (setFieldError(relation, relation.value ? '' : 'Choose the relationship.')) problems.push(relation);
+      if (setFieldError(name, name.value.trim() ? '' : 'Add their name.')) problems.push(name);
+      if (relation.value === 'other' && setFieldError(detail, detail.value.trim() ? '' : 'Say how they are related.')) problems.push(detail);
+    });
+    if (problems.length) {
+      if (problems.some(control => familyList.contains(control))) familyCard.open = true;
+      error.textContent = problems.length === 1 ? 'One thing needs fixing. It’s marked in red above.' : `${problems.length} things need fixing. They’re marked in red above.`;
       error.hidden = false;
-      dateInput.focus();
+      // Go to the first problem. The date and side pickers only scroll into view, so no picker pops open.
+      const first = problems[0];
+      const target = first.closest('.side-choices') || first;
+      target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+      if (first.type !== 'date' && first.type !== 'radio') first.focus({ preventScroll: true });
       return;
     }
     const members = readFamilyRows();
-    if (members.some(member => !member.name || !member.relationship || (member.relationship === 'other' && !member.relationDetail))) {
-      error.textContent = 'Complete each family member’s name and relationship, or remove that row.';
-      error.hidden = false;
-      return;
-    }
     const data = {
       brideName: document.querySelector('#bride-name').value.trim(),
       groomName: document.querySelector('#groom-name').value.trim(),
       weddingDate: document.querySelector('#wedding-date').value,
       location: document.querySelector('#wedding-location').value.trim(),
-      budget: groupDigits(budgetInput.value) ? Number(groupDigits(budgetInput.value).replace(/\D/g, '')) : null,
+      budget: Number(groupDigits(budgetInput.value).replace(/\D/g, '')),
       currency: document.querySelector('#budget-currency').value,
       planningSide: planningSide(),
       familyMembers: members,
