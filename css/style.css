@@ -976,6 +976,11 @@ a.start-step:hover { border-color: var(--line-strong); }
 /* Green, not red: it's a helpful conversion, not an error (user testing) */
 .bs-hint { display: block; margin-top: 6px; font-size: var(--text-sm); font-weight: 500; color: var(--green); }
 .bs-hint:empty { display: none; }
+/* A past or too-far wedding date: red message under the field, and the green BS line steps aside */
+.date-error { display: block; margin-top: 6px; font-size: var(--text-sm); font-weight: 600; color: var(--brand-dark); }
+.date-error[hidden] { display: none; }
+input[aria-invalid] { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.setup-field:has(.date-error:not([hidden])) .bs-hint { display: none; }
 .bs-inline { white-space: nowrap; }
 
 /* Setup: load a backup instead of starting fresh */

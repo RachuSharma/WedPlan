@@ -72,16 +72,35 @@
   const savedDate = profile?.weddingDate || '';
   dateInput.min = savedDate && savedDate < minDate ? savedDate : minDate;
   dateInput.max = maxDate;
+  /* Phones ignore min/max in their date wheels and don't show the browser's pop-up, so a message
+     appears right under the field as soon as a past date is picked (user testing: past dates on mobile).
+     The value isn't reset: iPhone wheels pass through past dates while the month and year are being scrolled. */
+  const dateError = document.createElement('small');
+  dateError.className = 'date-error';
+  dateError.id = 'wedding-date-error';
+  dateError.setAttribute('role', 'alert');
+  dateError.hidden = true;
+  dateInput.insertAdjacentElement('afterend', dateError);
+  dateInput.setAttribute('aria-describedby', dateError.id);
   function checkDate() {
     const value = dateInput.value;
     let message = '';
-    if (value && value !== savedDate && value < minDate) message = 'Choose today or a date in the future.';
+    if (value && value !== savedDate && value < minDate) message = 'This date has passed. Choose today or a later date.';
     else if (value && value > maxDate) message = 'Choose a date within the next 100 years.';
     dateInput.setCustomValidity(message);
     return message;
   }
-  dateInput.addEventListener('input', checkDate);
-  dateInput.addEventListener('change', () => { if (checkDate()) dateInput.reportValidity(); });
+  function showDateError() {
+    const message = checkDate();
+    dateError.textContent = message;
+    dateError.hidden = !message;
+    dateInput.toggleAttribute('aria-invalid', Boolean(message));
+    return message;
+  }
+  // While picking, only clear an old message; show a new one once the date is chosen
+  dateInput.addEventListener('input', () => { if (!checkDate()) showDateError(); });
+  dateInput.addEventListener('change', showDateError);
+  dateInput.addEventListener('blur', showDateError);
 
   /* Show the wedding date in Bikram Sambat too, since families usually fix the saait in BS */
   (function bsHint() {
@@ -187,7 +206,7 @@
   form.addEventListener('submit', event => {
     event.preventDefault();
     error.hidden = true;
-    const dateProblem = checkDate();
+    const dateProblem = showDateError();
     if (dateProblem) {
       error.textContent = `Wedding date: ${dateProblem}`;
       error.hidden = false;
