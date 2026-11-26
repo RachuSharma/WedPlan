@@ -198,7 +198,7 @@
     });
   })();
 
-  window.WedPlan = { showToast, celebrate, bsLabel, withBS, escape, uid, dateLabel, longDate, daysUntil, money, sideNames, mySide, progress, reminderMessage, notify, list, costTotals, reminders, root, profile };
+  window.WedPlan = { showToast, celebrate, bsLabel, withBS, escape, uid, dateLabel, longDate, daysUntil, money, sideNames, mySide, progress, reminderMessage, notify, list, costTotals, reminders, root, profile, guideSteps, guideNext, guideMark };
 
   /* ---------- Mobile navigation ---------- */
   const sidebar = document.querySelector('#sidebar');
@@ -299,12 +299,15 @@
   document.querySelectorAll('[data-current-date]').forEach(node => { node.innerHTML = `${escape(today)}${todayBS ? ` <span class="bs-inline">· ${escape(todayBS)}</span>` : ''}`; });
   if (!profile) return;
 
-  const couple = `${profile.brideName} & ${profile.groomName}`;
-  const initial = profile.brideName?.trim().charAt(0).toUpperCase() || 'W';
+  // The person using the app is on the side they plan for: their name comes first and their initial is the avatar
+  // (user testing: groom-side planners saw the bride's initial as "them")
+  const [ownName, otherName] = mySide === 'groom' ? [profile.groomName, profile.brideName] : [profile.brideName, profile.groomName];
+  const couple = `${ownName} & ${otherName}`;
+  const initial = ownName?.trim().charAt(0).toUpperCase() || 'W';
   document.querySelectorAll('[data-couple-names]').forEach(node => { node.textContent = couple; });
   document.querySelectorAll('[data-profile-avatar]').forEach(node => { node.textContent = initial; });
   const firstName = name => (name || '').trim().split(/\s+/)[0];
-  document.querySelectorAll('[data-couple-first]').forEach(node => { node.textContent = `${firstName(profile.brideName)} & ${firstName(profile.groomName)}`; });
+  document.querySelectorAll('[data-couple-first]').forEach(node => { node.textContent = `${firstName(ownName)} & ${firstName(otherName)}`; });
   document.querySelectorAll('[data-wedding-date-short]').forEach(node => {
     if (profile.weddingDate) node.textContent = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(toDate(profile.weddingDate));
   });
@@ -350,9 +353,88 @@
     helpers: 'Give each duty to a family member. Tick ✓ when they’ve said yes.',
     settings: 'Change your wedding details here, and download a backup to keep your plan safe.'
   };
+  /* ---------- Step-by-step guide: one journey through the pages, in order ----------
+     Step 1 fills Tasks, Shopping and Bookings from the chosen ceremonies, so each later step is
+     "check what's there" (user testing: people opened pages at random and didn't know what to do).
+     A step is done when its list shows real progress, or when the person taps "Done" on its page (guideDone). */
+  function guideSteps() {
+    const marked = storage?.get('guideDone', []) || [];
+    const seen = key => marked.includes(key);
+    const hasPerson = key => list(key).some(item => item.responsible);
+    return [
+      { key: 'events', short: 'Ceremonies', title: 'Choose your ceremonies', hint: 'Pick from the list. Their shopping, bookings and tasks come with them.', href: 'pages/events.html#add', done: list('events').length > 0 },
+      { key: 'shopping', short: 'Shopping', title: 'Check your shopping list', hint: 'Remove what you don’t need, add anything missing, and write who will buy each thing.', href: 'pages/shopping.html#guide', done: seen('shopping') },
+      { key: 'bookings', short: 'Bookings', title: 'Check your bookings', hint: 'Venue, pandit, Naumati Baja… Write who is handling each one, and the cost once you know it.', href: 'pages/bookings.html#guide', done: seen('bookings') },
+      { key: 'tasks', short: 'Tasks', title: 'Look through your tasks', hint: 'Give each task a date and the person doing it.', href: 'pages/tasks.html#guide', done: seen('tasks') },
+      { key: 'guests', short: 'Guests', title: 'Add your guests', hint: 'Start with close family. You can add the rest any time.', href: 'pages/guests.html#guide', done: seen('guests') || list('guests').length > 0 },
+      { key: 'helpers', short: 'Helpers', title: 'Share out the work', hint: 'Tick the duties you need, like gift keeper or pandit’s helper, and give each one to a family member.', href: 'pages/helpers.html#guide', done: seen('helpers') || list('helpers').length > 0 || hasPerson('shopping') || hasPerson('bookings') }
+    ];
+  }
+  const guideHidden = () => Boolean(storage?.get('guideHidden', false));
+  function guideNext() { return guideHidden() ? null : guideSteps().find(step => !step.done) || null; }
+  function guideMark(key) {
+    const marked = storage?.get('guideDone', []) || [];
+    if (marked.includes(key) || !['shopping', 'bookings', 'tasks', 'guests', 'helpers'].includes(key)) return;
+    storage?.set('guideDone', [...marked, key]);
+  }
+
+  // × on the guide bar hides it until the browser is closed; "Hide the guide" on the Overview hides it for good
+  const guideLater = () => {
+    try {
+      // Opening a step from the Overview guide always shows its bar, even after × earlier in this visit
+      if (location.hash === '#guide') { sessionStorage.removeItem('wedplan-guide-later'); return false; }
+      return Boolean(sessionStorage.getItem('wedplan-guide-later'));
+    } catch { return false; }
+  };
+  function guideBar(page, header) {
+    if (page === 'overview' || page === 'settings' || guideLater()) return false;
+    const steps = guideSteps();
+    const index = guideHidden() ? -1 : steps.findIndex(step => !step.done);
+    const next = steps[index];
+    // The Ceremonies page is step 1 itself; once that's done it points on to the next step
+    if (!next || (next.key === 'events' && page === 'events')) return false;
+    const card = document.createElement('section');
+    card.className = 'first-step';
+    if (next.key === 'events') {
+      // Ceremonies come first: every other page points back to them
+      card.setAttribute('aria-label', 'Do this first');
+      card.innerHTML = `<span class="first-step-mark" aria-hidden="true">1</span>
+        <div class="first-step-copy"><strong>Do this first: choose your ceremonies</strong><p>WedPlan then fills in your tasks, shopping and bookings for you.</p>
+        <a class="primary-button" href="${root}pages/events.html#add">Choose ceremonies <span aria-hidden="true">›</span></a></div>
+        <button type="button" class="guide-close" aria-label="Not now">×</button>`;
+    } else if (next.key === page) {
+      const after = steps.slice(index + 1).find(step => !step.done);
+      card.setAttribute('aria-label', `Step ${index + 1} of ${steps.length}`);
+      card.innerHTML = `<span class="first-step-mark" aria-hidden="true">${index + 1}</span>
+        <div class="first-step-copy"><p class="first-step-count">Step ${index + 1} of ${steps.length}</p><strong>${escape(next.title)}</strong><p>${escape(next.hint)}</p>
+        <button class="primary-button" type="button" data-guide-next>${after ? `Done · next: ${escape(after.short)}` : 'Done · finish the guide'} <span aria-hidden="true">›</span></button></div>
+        <button type="button" class="guide-close" aria-label="Not now">×</button>`;
+      card.querySelector('[data-guide-next]').addEventListener('click', () => {
+        guideMark(next.key);
+        if (after) { location.href = root + after.href; return; }
+        card.remove();
+        celebrate('Your plan is all set up. ♥');
+      });
+    } else {
+      // Another step comes first: a short pointer back to it
+      card.classList.add('is-pointer');
+      card.setAttribute('aria-label', 'Your next step');
+      card.innerHTML = `<span class="first-step-mark" aria-hidden="true">${index + 1}</span>
+        <div class="first-step-copy"><strong>Your next step: ${escape(next.title.charAt(0).toLowerCase() + next.title.slice(1))}</strong>
+        <a class="text-button" href="${root}${next.href}">Go to step ${index + 1} <span aria-hidden="true">›</span></a></div>
+        <button type="button" class="guide-close" aria-label="Not now">×</button>`;
+    }
+    header.insertAdjacentElement('afterend', card);
+    card.querySelector('.guide-close').addEventListener('click', () => {
+      try { sessionStorage.setItem('wedplan-guide-later', '1'); } catch { /* ignore */ }
+      card.remove();
+    });
+    return true;
+  }
   (function pageTip() {
     const page = document.body.dataset.page;
     const header = document.querySelector('.page-header');
+    if (header && guideBar(page, header)) return;
     const hidden = storage?.get('tipsHidden', []) || [];
     if (!pageTips[page] || !header || hidden.includes(page)) return;
     const tip = document.createElement('p');

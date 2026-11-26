@@ -39,6 +39,27 @@
     });
   })();
 
+  /* The wedding date must be today or later, and no more than 100 years ahead (user testing: people picked
+     past dates by mistake). An existing plan keeps its saved date, so a couple who are already married can still save. */
+  const dateInput = document.querySelector('#wedding-date');
+  const isoDay = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const today = new Date();
+  const minDate = isoDay(today);
+  const maxDate = isoDay(new Date(today.getFullYear() + 100, today.getMonth(), today.getDate()));
+  const savedDate = profile?.weddingDate || '';
+  dateInput.min = savedDate && savedDate < minDate ? savedDate : minDate;
+  dateInput.max = maxDate;
+  function checkDate() {
+    const value = dateInput.value;
+    let message = '';
+    if (value && value !== savedDate && value < minDate) message = 'Choose today or a date in the future.';
+    else if (value && value > maxDate) message = 'Choose a date within the next 100 years.';
+    dateInput.setCustomValidity(message);
+    return message;
+  }
+  dateInput.addEventListener('input', checkDate);
+  dateInput.addEventListener('change', () => { if (checkDate()) dateInput.reportValidity(); });
+
   /* Show the wedding date in Bikram Sambat too, since families usually fix the saait in BS */
   (function bsHint() {
     const input = document.querySelector('#wedding-date');
@@ -143,6 +164,13 @@
   form.addEventListener('submit', event => {
     event.preventDefault();
     error.hidden = true;
+    const dateProblem = checkDate();
+    if (dateProblem) {
+      error.textContent = `Wedding date: ${dateProblem}`;
+      error.hidden = false;
+      dateInput.focus();
+      return;
+    }
     const members = readFamilyRows();
     if (members.some(member => !member.name || !member.relationship || (member.relationship === 'other' && !member.relationDetail))) {
       error.textContent = 'Complete each family member’s name and relationship, or remove that row.';

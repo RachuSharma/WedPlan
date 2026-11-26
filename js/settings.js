@@ -20,7 +20,7 @@
       <section class="section-placeholder profile-card">
         <span class="placeholder-mark" aria-hidden="true">♥</span>
         <p class="eyebrow">WEDDING PROFILE</p>
-        <h2>${escape(profile.brideName)} &amp; ${escape(profile.groomName)}</h2>
+        <h2>${escape(profile.planningSide === 'groom' ? profile.groomName : profile.brideName)} &amp; ${escape(profile.planningSide === 'groom' ? profile.brideName : profile.groomName)}</h2>
         <p>${escape(profile.location)} · ${profile.weddingDate ? escape(longDate(profile.weddingDate)) : 'Date not set'}</p>
         <p class="placeholder-note">${escape(sideNames[profile.planningSide] || 'Side not chosen')} planning · Budget ${escape(money(profile.budget))}</p>
       </section>

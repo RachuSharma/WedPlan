@@ -27,7 +27,8 @@
     if (task.completed && tasks.length > 1 && tasks.every(item => item.completed)) window.WedPlan?.celebrate?.('Every task is done. Time to enjoy it. ♥');
     else notify(task.completed ? 'Task marked complete.' : 'Task moved back to your list.');
   }
-  const persist = () => storage.set(key, tasks);
+  // Changing a task on the Tasks page counts as doing guide step 4 (not ticking one on the Overview)
+  const persist = () => { const saved = storage.set(key, tasks); if (document.body.dataset.page === 'tasks') window.WedPlan?.guideMark?.('tasks'); return saved; };
 
   function renderManager() {
     if (!managerList) return;

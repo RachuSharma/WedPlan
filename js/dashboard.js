@@ -6,37 +6,110 @@
   const { escape, list, dateLabel, daysUntil } = app;
   const storage = window.WedPlanStorage;
 
-  /* "Start here": three first steps for a new plan, so an empty Overview isn't a blank page.
-     The next step is highlighted; it disappears once all three are done or it's hidden. */
+  /* "Start here": the step-by-step guide (steps are defined in app.js), so an empty Overview isn't a blank page.
+     The next step is highlighted; it disappears once every step is done. Hiding it with × shrinks it to one
+     line in the same place, so the guide can always be opened again (user testing: people closed it, then wanted it back). */
   function renderGuide() {
     const node = document.querySelector('#start-guide');
     if (!node) return;
-    const hasPerson = key => list(key).some(item => item.responsible);
-    const steps = [
-      { done: list('events').length > 0, title: 'Choose your ceremonies', href: 'pages/events.html' },
-      { done: list('guests').length > 0, title: 'Add your guests', href: 'pages/guests.html' },
-      { done: list('helpers').length > 0 || hasPerson('shopping') || hasPerson('bookings'), title: 'Share out the work', href: 'pages/helpers.html' }
-    ];
+    const steps = app.guideSteps();
     const doneCount = steps.filter(step => step.done).length;
-    if (storage?.get('guideHidden', false) || doneCount === steps.length) { node.hidden = true; return; }
+    if (doneCount === steps.length) { node.hidden = true; return; }
     const next = steps.findIndex(step => !step.done);
     node.hidden = false;
+    const hidden = storage?.get('guideHidden', false);
+    node.classList.toggle('is-collapsed', Boolean(hidden));
+    if (hidden) {
+      node.innerHTML = `<div class="start-guide-head"><h2 id="start-guide-title">Step-by-step guide <span>· ${doneCount} of ${steps.length} done</span></h2>
+        <button class="secondary-button guide-show" type="button" data-guide="show" aria-label="Show the step-by-step guide">Show <span aria-hidden="true">›</span></button></div>`;
+      return;
+    }
     // Compact: one short row per step (user testing: the big guide filled the whole phone screen)
-    node.innerHTML = `<div class="start-guide-head"><h2 id="start-guide-title">Start here <span>· ${doneCount} of ${steps.length} done</span></h2>
+    node.innerHTML = `<div class="start-guide-head"><h2 id="start-guide-title">${doneCount ? 'Next step' : 'Start here'} <span>· ${doneCount} of ${steps.length} done</span></h2>
         <button class="guide-close" type="button" data-guide="hide" aria-label="Hide the start guide">×</button></div>
       <ol class="start-steps">${steps.map((step, i) => {
         const mark = `<span class="start-step-mark" aria-hidden="true">${step.done ? '✓' : i + 1}</span>`;
         return step.done
           ? `<li class="start-step is-done">${mark}<span class="start-step-title">${step.title}<span class="visually-hidden"> (done)</span></span></li>`
-          : `<li><a class="start-step${i === next ? ' is-next' : ''}" href="${step.href}">${mark}<span class="start-step-title">${step.title}</span>${i === next ? '<span class="start-step-go">Start <span aria-hidden="true">›</span></span>' : '<span class="start-step-arrow" aria-hidden="true">›</span>'}</a></li>`;
+          : `<li><a class="start-step${i === next ? ' is-next' : ''}" href="${step.href}">${mark}<span class="start-step-title">${step.title}${i === next ? `<small>${step.hint}</small>` : ''}</span>${i === next ? '<span class="start-step-go">Start <span aria-hidden="true">›</span></span>' : '<span class="start-step-arrow" aria-hidden="true">›</span>'}</a></li>`;
       }).join('')}</ol>`;
   }
   document.querySelector('#start-guide')?.addEventListener('click', event => {
-    if (!event.target.closest('[data-guide="hide"]')) return;
-    storage?.set('guideHidden', true);
-    renderGuide();
-    app.showToast('Guide hidden.', { label: 'Undo', run: () => { storage?.remove('guideHidden'); renderGuide(); } });
+    const action = event.target.closest('[data-guide]')?.dataset.guide;
+    if (action === 'hide') {
+      storage?.set('guideHidden', true);
+      renderGuide();
+      app.showToast('Guide hidden. Tap Show to open it again.', { label: 'Undo', run: () => { storage?.remove('guideHidden'); renderGuide(); } });
+    }
+    if (action === 'show') {
+      // Bring back the list here and the step bars on the other pages
+      storage?.remove('guideHidden');
+      try { sessionStorage.removeItem('wedplan-guide-later'); } catch { /* ignore */ }
+      renderGuide();
+      document.querySelector('#start-guide .start-step.is-next')?.focus();
+    }
   });
+
+  /* First visit: the wedding poster comes first, so the couple sees their names, date and countdown
+     (user testing: that moment is what makes people feel the app is theirs). After a short pause a small
+     card grows in at the bottom, without darkening the poster, and offers step 1 of the guide.
+     "Hide" shrinks it to a small "Show" pill that stays on the Overview until a ceremony is added;
+     welcomeSeen remembers that it was hidden, so later visits start with the pill. */
+  function showWelcome() {
+    if (list('events').length) return;
+    const first = app.profile?.[app.mySide === 'groom' ? 'groomName' : 'brideName']?.split(' ')[0] || '';
+    const steps = app.guideSteps();
+    const sheet = document.createElement('dialog');
+    sheet.className = 'welcome-sheet';
+    sheet.id = 'welcome-sheet';
+    sheet.setAttribute('aria-labelledby', 'welcome-title');
+    sheet.innerHTML = `<div class="welcome-sheet-head"><h2 id="welcome-title"><span aria-hidden="true">✿</span> Welcome${first ? `, ${escape(first)}` : ''}!</h2>
+        <button class="welcome-hide" type="button" data-welcome="hide">Hide <span aria-hidden="true">▾</span></button></div>
+      <p>Let’s plan your wedding together in ${steps.length} short steps.</p>
+      <ol class="welcome-dots" aria-label="${steps.length} steps">${steps.map((step, n) => `<li${n === 0 ? ' class="is-next"' : ''} title="${escape(step.title)}"><span class="visually-hidden">${escape(step.title)}</span><span aria-hidden="true">${n + 1}</span></li>`).join('')}</ol>
+      <a class="primary-button" href="pages/events.html#add" data-welcome="start">Start step 1: choose ceremonies <span aria-hidden="true">›</span></a>`;
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = 'welcome-pill';
+    pill.setAttribute('aria-controls', 'welcome-sheet');
+    pill.setAttribute('aria-expanded', 'false');
+    pill.innerHTML = `<span aria-hidden="true">✿</span> Start planning <span class="welcome-pill-show">Show <span aria-hidden="true">▴</span></span>`;
+    pill.hidden = true;
+    document.body.append(sheet, pill);
+
+    const openSheet = () => {
+      pill.hidden = true;
+      pill.setAttribute('aria-expanded', 'true');
+      if (typeof sheet.show === 'function') sheet.show(); else sheet.setAttribute('open', '');
+      // Two frames, so the browser draws the small starting size before it grows
+      requestAnimationFrame(() => requestAnimationFrame(() => sheet.classList.add('is-open')));
+    };
+    const hideSheet = () => {
+      storage?.set('welcomeSeen', true);
+      sheet.classList.remove('is-open');
+      pill.setAttribute('aria-expanded', 'false');
+      window.setTimeout(() => {
+        sheet.close?.(); sheet.removeAttribute('open');
+        pill.hidden = false;
+        requestAnimationFrame(() => pill.classList.add('is-in'));
+      }, 320);
+    };
+    sheet.addEventListener('click', event => {
+      const choice = event.target.closest('[data-welcome]')?.dataset.welcome;
+      if (choice === 'start') storage?.set('welcomeSeen', true);
+      if (choice === 'hide') { hideSheet(); pill.focus({ preventScroll: true }); }
+    });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && sheet.classList.contains('is-open')) hideSheet(); });
+    pill.addEventListener('click', () => { pill.classList.remove('is-in'); openSheet(); sheet.querySelector('[data-welcome="start"]').focus({ preventScroll: true }); });
+
+    // Hidden before: start with the pill. First visit: let the poster be seen first, then open the card
+    // (sooner if the person starts scrolling)
+    if (storage?.get('welcomeSeen', false)) { pill.hidden = false; requestAnimationFrame(() => pill.classList.add('is-in')); return; }
+    let shown = false;
+    const firstOpen = () => { if (shown) return; shown = true; openSheet(); };
+    window.setTimeout(firstOpen, 2500);
+    window.addEventListener('scroll', function onScroll() { if (window.scrollY > 120) { window.removeEventListener('scroll', onScroll); firstOpen(); } }, { passive: true });
+  }
 
   function renderEvents() {
     const upcoming = list('events')
@@ -152,6 +225,7 @@
   }
 
   renderGuide();
+  showWelcome();
   renderAfterWedding();
   renderProgress();
   renderEvents();

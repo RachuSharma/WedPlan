@@ -336,8 +336,12 @@
   /* Shopping and Bookings open showing only your own side (bride or groom), from the wedding profile */
   const filters = Object.fromEntries(filterKeys.map(key => [key, 'all']));
   let openGroup = config.suggestions?.groups[0].key;
+  let pickerOpen = false; // keep the suggestions open after "Add new ceremony" opened them
   const persist = () => {
-    if (!storage.set(config.key, [...records, ...otherSide])) app.showToast('Could not save. Check your browser storage settings.');
+    if (!storage.set(config.key, [...records, ...otherSide])) { app.showToast('Could not save. Check your browser storage settings.'); return; }
+    // Any change on a guide step's page (ticking, editing, removing, adding) counts as doing that step,
+    // so the guide doesn't get stuck when someone works on the list and never taps "Done" (user testing)
+    app.guideMark?.(name);
   };
   const isDone = record => config.doneToggle && record[config.doneToggle.field] === config.doneToggle.done;
 
@@ -435,6 +439,13 @@
     { kind: 'buy', label: 'Shopping', icon: '🛍', storageKey: 'shopping', nameField: 'name' },
     { kind: 'book', label: 'Bookings', icon: '📅', storageKey: 'bookings', nameField: 'name' }
   ];
+  /* Adding a ceremony is two short steps: pick it, then tick the tasks, shopping and bookings it needs
+     (user testing: people pressed "Add new ceremony", typed a name and never found the ready-made lists) */
+  const flowSteps = current => `<ol class="flow-steps" aria-label="Adding ceremonies">${['Ceremonies', 'Tasks & shopping'].map((label, i) => {
+    const step = i + 1;
+    const state = step === current ? 'is-current' : step < current ? 'is-done' : '';
+    return `<li class="${state}"${step === current ? ' aria-current="step"' : ''}><span class="flow-mark" aria-hidden="true">${step < current ? '✓' : step}</span>${label}</li>`;
+  }).join('')}</ol>`;
   function linkedHtml() {
     if (name !== 'events' || !linkedFor.length) return '';
     const have = Object.fromEntries(linkedKinds.map(({ kind, storageKey, nameField }) => [kind, new Set(app.list(storageKey).map(item => String(item[nameField] || '').toLowerCase()))]));
@@ -455,7 +466,7 @@
     }).join('');
     if (!blocks) return '';
     return `<section class="linked-panel" id="linked-panel">
-      <div class="task-form-heading"><div><p class="eyebrow">PLAN AHEAD</p><h3>Things you’ll need for ${escape(shown.length <= 2 ? shown.join(' & ') : 'these ceremonies')}</h3><p class="linked-intro">Ticked items are added to your Tasks, Shopping and Bookings. Untick anything you don’t need.</p></div><button class="close-form" type="button" data-action="linked-close" aria-label="Close">×</button></div>
+      ${flowSteps(2)}<div class="task-form-heading"><div><p class="eyebrow">STEP 2 OF 2</p><h3>Things you’ll need for ${escape(shown.length <= 2 ? shown.join(' & ') : 'these ceremonies')}</h3><p class="linked-intro">Ticked items are added to your Tasks, Shopping and Bookings. Untick anything you don’t need.</p></div><button class="close-form" type="button" data-action="linked-close" aria-label="Close">×</button></div>
       <form id="linked-form">${blocks}<div class="form-actions picker-actions"><button class="secondary-button" type="button" data-action="linked-close">Not now</button><button class="primary-button" type="submit" data-picker-submit data-noun="ticked"><span aria-hidden="true">＋</span> Add ticked items</button></div></form>
     </section>`;
   }
@@ -500,11 +511,14 @@
     const sectionHtml = (section, group) => `${section.label ? `<p class="suggestion-subhead">${section.label}</p>` : ''}<div class="ceremony-options">${section.items.map(item => optionHtml(item, group, section)).join('')}</div>`;
     const tabs = groups.length > 1 && groups[0].label;
     const active = groups.find(group => group.key === openGroup) || groups[0];
-    return `<details class="ceremony-picker"${records.length ? '' : ' open'}>
+    const own = name === 'events' ? `<p class="picker-own">Not in the list? <button class="text-button" type="button" data-action="add-own">Add your own ${config.singular}</button></p>` : '';
+    return `<details class="ceremony-picker" id="suggestion-picker"${records.length && !pickerOpen ? '' : ' open'}>
       <summary><span><strong>${s.title}</strong><small>${s.intro}</small></span></summary>
+      ${name === 'events' ? flowSteps(1) : ''}
       <form id="suggestion-form">
         ${tabs ? `<div class="occasion-tabs" role="tablist">${groups.map(group => `<button type="button" role="tab" class="occasion-tab${group === active ? ' selected' : ''}" aria-selected="${group === active}" data-group="${group.key}">${group.label}</button>`).join('')}</div>` : ''}
         ${groups.map(group => `<div class="suggestion-group"${group === active || !tabs ? '' : ' hidden'} data-group-panel="${group.key}">${group.sections.map(section => sectionHtml(section, group)).join('')}</div>`).join('')}
+        ${own}
         <div class="form-actions picker-actions"><button class="primary-button" type="submit" data-picker-submit data-noun="selected"><span aria-hidden="true">＋</span> Add selected</button></div>
       </form>
     </details>`;
@@ -785,8 +799,27 @@
   const newRecord = () => name === 'events' ? { stage: filters.stage && filters.stage !== 'all' ? filters.stage : 'wedding' } : {};
   const pageHeader = document.querySelector('.page-header');
   if (pageHeader && !pageHeader.querySelector('[data-header-add]')) {
-    pageHeader.insertAdjacentHTML('beforeend', `<button class="primary-button" type="button" data-header-add><span aria-hidden="true">＋</span> Add new ${escape(config.singular)}</button>`);
-    pageHeader.querySelector('[data-header-add]').addEventListener('click', () => openForm(newRecord()));
+    pageHeader.insertAdjacentHTML('beforeend', `<button class="primary-button header-add" type="button" data-header-add aria-label="Add new ${escape(config.singular)}"><span aria-hidden="true">＋</span> Add<span class="header-add-more"> new ${escape(config.singular)}</span></button>`);
+    pageHeader.querySelector('[data-header-add]').addEventListener('click', () => name === 'events' ? openPicker() : openForm(newRecord()));
+  }
+  /* Ceremonies: "Add new ceremony" starts at step 1, the list of traditional ceremonies.
+     If every one is already added, it goes straight to the form for your own. */
+  function openPicker(smooth = true) {
+    editing = null;
+    pickerOpen = true;
+    render();
+    const picker = document.querySelector('#suggestion-picker');
+    if (!picker) { openForm(newRecord()); return; }
+    picker.open = true;
+    picker.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+  }
+  // Coming from step 1 of the Overview guide: open the list once the page has settled
+  if (name === 'events' && location.hash === '#add') window.addEventListener('load', () => window.setTimeout(() => openPicker(false), 50));
+  // After adding ceremonies and their needs, point to the next step of the guide (Shopping, at first)
+  function nextStepAction() {
+    const next = name === 'events' ? app.guideNext?.() : null;
+    if (!next || next.key === 'events') return undefined;
+    return { label: `Next: ${next.short}`, run: () => { location.href = app.root + next.href; } };
   }
   function openForm(record) {
     editing = record;
@@ -810,6 +843,7 @@
     const action = button.dataset.action;
     if (action === 'amount-save') { saveAmount(button.closest('.amount-wrap').querySelector('[data-amount]')); return; }
     if (action === 'cost-skip') { askingCost = null; render(); return; }
+    if (action === 'add-own') { openForm(newRecord()); return; }
     if (action === 'add') openForm(button.dataset.occasion ? { occasion: button.dataset.occasion } : newRecord());
     if (action === 'close') { editing = null; render(); }
     if (action === 'edit' && record) openForm(record);
@@ -848,7 +882,7 @@
       return;
     }
     if (action === 'linked' && record) { linkedFor = [record.name]; render(); document.querySelector('#linked-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-    if (action === 'linked-close') { linkedFor = []; render(); return; }
+    if (action === 'linked-close') { linkedFor = []; render(); const next = nextStepAction(); if (next) app.showToast('Ceremonies saved. You can add their needs later from each ceremony.', next); return; }
     if (action === 'thank-send' && record) {
       // Let the WhatsApp link open before the list redraws
       markThanked(record);
@@ -945,11 +979,13 @@
       persist();
       if (before && !sameAmount(before.amount, amount)) log(before, 'cost', costText(before.amount, amount));
     }
-    // Re-render to update totals, then put focus back where the user was heading
+    // Re-render to update totals. If the user already moved on to another cost box, put the cursor back there;
+    // after saving this box the cursor (and the phone keyboard) goes away (user testing)
+    const savedId = input.dataset.costId || input.closest('[data-id]')?.dataset.id;
     const next = document.activeElement;
-    const nextId = next && 'amount' in next.dataset ? (next.dataset.costId || next.closest('[data-id]')?.dataset.id) : null;
+    const nextId = next && next !== input && 'amount' in next.dataset ? (next.dataset.costId || next.closest('[data-id]')?.dataset.id) : null;
     render();
-    if (nextId) mount.querySelector(`[data-cost-id="${CSS.escape(nextId)}"], [data-id="${CSS.escape(nextId)}"] [data-amount]`)?.focus();
+    if (nextId && nextId !== savedId) mount.querySelector(`[data-cost-id="${CSS.escape(nextId)}"], [data-id="${CSS.escape(nextId)}"] [data-amount]`)?.focus();
     app.showToast(amount == null ? 'Cost cleared.' : `Cost saved: ${money(amount)}`);
   }
 
@@ -985,7 +1021,7 @@
       linkedFor = [];
       render();
       const summary = Object.entries(counts).map(([label, count]) => `${count} to ${label}`).join(', ');
-      app.showToast(summary ? `Added ${summary}.` : 'Those are already in your lists.');
+      app.showToast(summary ? `Added ${summary}.` : 'Those are already in your lists.', nextStepAction());
       return;
     }
     if (event.target.id === 'suggestion-form') {
@@ -999,6 +1035,7 @@
       records = [...records, ...added];
       if (added.length) app.notify({ kind: 'added', title: `${added.length} ${added.length === 1 ? config.singular : config.plural}`, text: `added from suggestions: ${added.slice(0, 3).map(item => item.name).join(', ')}${added.length > 3 ? '…' : ''}`, section: sectionNames[name] || name, href: `pages/${name}.html` });
       persist();
+      pickerOpen = false;
       if (name === 'events') linkedFor = added.map(item => item.name).filter(hasNeeds);
       render();
       if (linkedFor.length) document.querySelector('#linked-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1023,6 +1060,15 @@
     records = existing ? records.map(item => item.id === existing.id ? record : item) : [record, ...records];
     editing = null;
     logChanges(existing, record);
+    // A new ceremony typed by hand still gets step 2 when WedPlan knows what it needs
+    if (name === 'events' && !existing && hasNeeds(record.name)) {
+      pickerOpen = false;
+      linkedFor = [record.name];
+      persist(); render();
+      document.querySelector('#linked-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      app.showToast(`${record.name} added. Here’s what you’ll need for it.`);
+      return;
+    }
     persist(); render(); app.showToast(`${capital(config.singular)} ${existing ? 'updated' : 'added'}.`);
   });
 
